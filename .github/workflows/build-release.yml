@@ -71,7 +71,7 @@ jobs:
           test "$RUNNER_OS" = macOS
           test -x "${NEWS_SCRAPER_CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
           command -v jq
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install Linux Tauri and browser dependencies
@@ -90,7 +90,7 @@ jobs:
           curl --fail --silent --show-error --location https://sh.rustup.rs -o "$RUNNER_TEMP/news-source-gate-rustup-init.sh"
           CARGO_HOME="$cargo_home" RUSTUP_HOME="$rustup_home" sh "$RUNNER_TEMP/news-source-gate-rustup-init.sh" \
             -y --no-modify-path --profile minimal --default-toolchain none
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -183,12 +183,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
