@@ -23,6 +23,7 @@ pub struct HttpClient {
     client: Client,
     intermediate_client: Option<Client>,
     insecure_tls_client: Client,
+    agriculture_next_request: Arc<Mutex<tokio::time::Instant>>,
     host_limits: Arc<Mutex<HashMap<String, Arc<HostGate>>>>,
     cache_dir: Option<PathBuf>,
     tls_fallback_hosts: Arc<Mutex<HashSet<String>>>,
@@ -149,6 +150,7 @@ impl HttpClient {
             client,
             intermediate_client,
             insecure_tls_client,
+            agriculture_next_request: Arc::new(Mutex::new(tokio::time::Instant::now())),
             host_limits: Arc::new(Mutex::new(HashMap::new())),
             cache_dir: None,
             tls_fallback_hosts: Arc::new(Mutex::new(HashSet::new())),
@@ -443,6 +445,25 @@ impl HttpClient {
             .ok()
             .and_then(|parsed| parsed.host_str().map(str::to_owned))
             .ok_or_else(|| ScraperError::Unknown(format!("invalid fetch URL: {url}")))?;
+        // These ministry sites share a backend. Per-domain limits alone still
+        // allow a burst across the sites when fetching paginated listings.
+        let (host, concurrency) = if matches!(
+            host.as_str(),
+            "www.hdares.gov.tw"
+                | "www.kdais.gov.tw"
+                | "www.mdares.gov.tw"
+                | "www.tbrs.gov.tw"
+                | "www.tcdares.gov.tw"
+                | "www.tss.gov.tw"
+                | "www.ttdares.gov.tw"
+                | "www.tydares.gov.tw"
+                | "www.tndais.gov.tw"
+        ) {
+            ("agriculture-shared".to_owned(), 1)
+        } else {
+            (host, concurrency)
+        };
+        let agriculture = host == "agriculture-shared";
         let gate = {
             let mut limits = self.host_limits.lock().await;
             limits
@@ -459,18 +480,25 @@ impl HttpClient {
                 let current_limit = active.iter().copied().min().unwrap_or(usize::MAX);
                 if active.len() < concurrency && active.len() < current_limit {
                     active.push(concurrency);
-                    increment(
-                        &self.metrics.host_wait_micros,
-                        waiting_started.elapsed().as_micros() as u64,
-                    );
-                    return Ok(HostPermit {
-                        gate: gate.clone(),
-                        limit: concurrency,
-                    });
+                    break;
                 }
             }
             notified.await;
         }
+        let permit = HostPermit {
+            gate,
+            limit: concurrency,
+        };
+        if agriculture {
+            let mut next = self.agriculture_next_request.lock().await;
+            tokio::time::sleep_until(*next).await;
+            *next = tokio::time::Instant::now() + Duration::from_secs(7);
+        }
+        increment(
+            &self.metrics.host_wait_micros,
+            waiting_started.elapsed().as_micros() as u64,
+        );
+        Ok(permit)
     }
 
     fn read_cache(&self, url: &str) -> Option<CachedResponse> {
@@ -953,6 +981,27 @@ mod tests {
             "ok"
         );
         server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn agriculture_sites_share_one_request_window_without_blocking_other_hosts() {
+        let client = HttpClient::new().unwrap();
+        let permit = client
+            .acquire_host("https://www.tss.gov.tw/", 4)
+            .await
+            .unwrap();
+        let clone = client.clone();
+        let tea = || clone.acquire_host("https://www.tbrs.gov.tw/", 4);
+        let timeout = Duration::from_millis(50);
+        assert!(tokio::time::timeout(timeout, tea()).await.is_err());
+        drop(permit);
+        assert!(tokio::time::timeout(timeout, tea()).await.is_err());
+        tokio::time::timeout(timeout, client.acquire_host("https://example.org/", 1))
+            .await
+            .unwrap()
+            .unwrap();
+        *client.agriculture_next_request.lock().await = tokio::time::Instant::now();
+        tokio::time::timeout(timeout, tea()).await.unwrap().unwrap();
     }
 
     #[tokio::test]
