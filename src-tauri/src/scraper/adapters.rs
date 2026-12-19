@@ -524,6 +524,10 @@ fn parse_route_raw(
         return special::parse_tps_news(source, body, &route.url);
     }
 
+    if route.parser == "cas-news-json" {
+        return special::parse_cas_news(source, body);
+    }
+
     if route.parser == "moenv-open-data-json" {
         return special::parse_moenv_open_data(source, body);
     }

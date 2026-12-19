@@ -366,6 +366,7 @@ pub fn parse_catalog(json: &str) -> Result<Vec<SourceDefinition>, String> {
                     | "moea-html"
                     | "thb-html"
                     | "thb-json"
+                    | "cas-news-json"
                     | "thb-xml"
                     | "afna-html"
                     | "fa-html"

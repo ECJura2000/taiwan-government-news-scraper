@@ -847,3 +847,42 @@ mod tps_tests {
         }
     }
 }
+
+// The public CAS newslist page loads this full list before rendering its cards.
+pub fn parse_cas_news(source: &str, body: &str) -> Result<Vec<NewsItem>, ScraperError> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        #[serde(rename = "ID")]
+        id: u64,
+        #[serde(rename = "StartDate")]
+        published: String,
+        #[serde(rename = "Title")]
+        title: String,
+        #[serde(rename = "Content")]
+        content: Option<String>,
+    }
+    let rows: Vec<Row> = serde_json::from_str(body)
+        .map_err(|error| ScraperError::ParserRegression(error.to_string()))?;
+    if rows.is_empty() {
+        return Err(ScraperError::ParserRegression("empty CAS news list".into()));
+    }
+    rows.into_iter()
+        .map(|row| {
+            let date = parse_list_date(&row.published)
+                .ok_or_else(|| ScraperError::ParserRegression("invalid CAS date".into()))?;
+            if row.id == 0 || row.title.trim().is_empty() {
+                return Err(ScraperError::ParserRegression("invalid CAS article".into()));
+            }
+            let mut article = item(
+                source,
+                date,
+                row.title.trim().to_owned(),
+                format!("https://www.cas.org.tw/#/newscontent?id={}", row.id),
+            );
+            if let Some(content) = row.content {
+                article.full_text = clean_text(Html::parse_fragment(&content).root_element());
+            }
+            Ok(article)
+        })
+        .collect()
+}

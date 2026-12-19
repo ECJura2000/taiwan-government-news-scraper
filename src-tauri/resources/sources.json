@@ -4468,21 +4468,25 @@
     "name": "農業部花卉創新園區研究發展中心",
     "parent_ministry": "農業部",
     "urls": [
-      "https://www.fiic.gov.tw/announcements/messages"
+      "https://www.fiic.gov.tw/list.php?theme=hot_news&subtheme="
     ],
     "routes": [
       {
         "id": "official-news-html",
-        "url": "https://www.fiic.gov.tw/announcements/messages",
-        "kind": "browser",
+        "url": "https://www.fiic.gov.tw/list.php?theme=hot_news&subtheme=",
+        "kind": "html",
         "parser": "standard",
         "priority": 1,
         "selectors": {
-          "item": "a.announcement-item",
-          "link": "a[href]",
-          "title": ".announcement-content",
-          "date": ".announcement-date",
-          "category": ".category-tag"
+          "item": "table.rwd-table tbody tr",
+          "link": "a[href*=\"view.php?theme=hot_news\"]",
+          "title": "a[title]",
+          "date": "td[data-th=\"發布日期\"]"
+        },
+        "pagination": {
+          "parameter": "page",
+          "first_page": 1,
+          "max_pages": 20
         }
       }
     ],
@@ -5409,7 +5413,7 @@
     "transport": {
       "list": {
         "timeout_seconds": 20,
-        "retry_attempts": 1
+        "retry_attempts": 2
       },
       "detail": [
         {
@@ -5636,15 +5640,27 @@
     "name": "財團法人台灣優良農產品發展協會",
     "parent_ministry": "農業部",
     "urls": [
+      "https://www.cas.org.tw/api/web/news/List/langv/2",
       "https://www.cas.org.tw/#/newslist"
     ],
     "routes": [
+      {
+        "id": "official-news-json",
+        "url": "https://www.cas.org.tw/api/web/news/List/langv/2",
+        "kind": "json",
+        "parser": "cas-news-json",
+        "priority": 1,
+        "transport": {
+          "timeout_seconds": 75,
+          "retry_attempts": 2
+        }
+      },
       {
         "id": "official-news-html",
         "url": "https://www.cas.org.tw/#/newslist",
         "kind": "browser",
         "parser": "standard",
-        "priority": 1,
+        "priority": 2,
         "selectors": {
           "item": "div.post-content",
           "link": "a.title[href]",
