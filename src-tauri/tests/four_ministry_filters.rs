@@ -328,3 +328,42 @@ fn missing_dates_are_left_unproven_instead_of_becoming_the_requested_week() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn fiic_news_uses_the_current_table_and_relative_article_urls() {
+    use taiwan_government_news_lib::scraper::catalog::{find_source, routes_for};
+    let source = find_source("農業部花卉創新園區研究發展中心").unwrap();
+    let route = &routes_for(source)[0];
+    assert_eq!(route.kind, "html");
+    let html = r#"<table class="rwd-table"><tbody><tr><td>1</td>
+        <td data-th="標題"><a href="view.php?theme=hot_news&amp;subtheme=&amp;id=31" title="移至中心公告">中心公告</a></td>
+        <td data-th="發布日期">115-12-14</td></tr></tbody></table>"#;
+    let rows = adapters::parse_route_records(&source.name, route, html).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].item.title, "中心公告");
+    assert_eq!(
+        rows[0].item.link,
+        "https://www.fiic.gov.tw/view.php?theme=hot_news&subtheme=&id=31"
+    );
+    assert!(rows[0].item.date.contains("12-14"));
+}
+
+#[test]
+fn cas_news_matches_the_public_listing_and_keeps_browser_fallback() {
+    use taiwan_government_news_lib::scraper::catalog::{find_source, routes_for};
+    let source = find_source("財團法人台灣優良農產品發展協會").unwrap();
+    let routes = routes_for(source);
+    assert_eq!(routes[1].kind, "browser");
+    let body =
+        r#"[{"ID":356,"StartDate":"2026-12-14","Title":" 公告標題 ","Content":"<p>公告全文</p>"}]"#;
+    let rows = adapters::parse_route_records(&source.name, &routes[0], body).unwrap();
+    assert_eq!(
+        rows[0].item.link,
+        "https://www.cas.org.tw/#/newscontent?id=356"
+    );
+    assert_eq!(rows[0].item.full_text.trim(), "公告全文");
+    assert_eq!(rows[0].item.date, "2026-12-14");
+    for broken in ["[]", "[{}]", "<html>unavailable</html>"] {
+        assert!(adapters::parse_route_records(&source.name, &routes[0], broken).is_err());
+    }
+}

@@ -2,6 +2,7 @@ use super::{NewsItem, ScraperError};
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use regex::Regex;
+use std::sync::LazyLock;
 
 fn empty_item(source: &str) -> NewsItem {
     NewsItem {
@@ -99,18 +100,21 @@ fn finalize_item(item: &mut NewsItem) {
                 .to_owned();
     }
     if item.source == "金管會" {
-        let contact = Regex::new(r"聯絡單位\s*[:：]\s*(.*?)\s+聯絡電話\s*[:：]")
-            .expect("valid FSC contact regex");
-        let person_title =
+        static CONTACT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"聯絡單位\s*[:：]\s*(.*?)\s+聯絡電話\s*[:：]")
+                .expect("valid FSC contact regex")
+        });
+        static PERSON_TITLE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?:副)?(?:科長|組長|主任|專員|秘書|視察|科員|技正|稽核|先生|小姐)$")
-                .expect("valid FSC title regex");
+                .expect("valid FSC title regex")
+        });
         let mut units = Vec::new();
-        for captures in contact.captures_iter(&item.summary) {
+        for captures in CONTACT.captures_iter(&item.summary) {
             let Some(raw) = captures.get(1) else {
                 continue;
             };
             let mut parts = raw.as_str().split_whitespace().collect::<Vec<_>>();
-            if parts.last().is_some_and(|part| person_title.is_match(part)) {
+            if parts.last().is_some_and(|part| PERSON_TITLE.is_match(part)) {
                 parts.pop();
             }
             let unit = parts
@@ -130,14 +134,18 @@ fn finalize_item(item: &mut NewsItem) {
 }
 
 fn normalize_department(value: &str) -> String {
-    let prefix = Regex::new(
-        r"^(?:版權[來來]自|版權所有|發佈單位|發布單位|提供機關|資料來源|資料來源單位|來源)[:：]\s*",
-    )
-    .expect("valid department prefix regex");
-    let internal_code = Regex::new(r"^\d+(?:\.\d+){3,}$").expect("valid internal department regex");
+    static PREFIX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^(?:版權[來來]自|版權所有|發佈單位|發布單位|提供機關|資料來源|資料來源單位|來源)[:：]\s*",
+        )
+        .expect("valid department prefix regex")
+    });
+    static INTERNAL_CODE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\d+(?:\.\d+){3,}$").expect("valid internal department regex")
+    });
     let mut normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
     loop {
-        let updated = prefix.replace(&normalized, "").trim().to_owned();
+        let updated = PREFIX.replace(&normalized, "").trim().to_owned();
         if updated == normalized {
             break;
         }
@@ -145,13 +153,15 @@ fn normalize_department(value: &str) -> String {
     }
     // Site-wide copyright notices identify ownership, not the publishing unit.
     // Keep structured rights metadata such as "版權來自：經濟部產業技術司".
-    let copyright_notice = Regex::new(r"版權所有|(?i:copyright|all\s+rights\s+reserved)|©|&copy;")
-        .expect("valid copyright notice regex");
-    if copyright_notice.is_match(&normalized) {
+    static COPYRIGHT_NOTICE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"版權所有|(?i:copyright|all\s+rights\s+reserved)|©|&copy;")
+            .expect("valid copyright notice regex")
+    });
+    if COPYRIGHT_NOTICE.is_match(&normalized) {
         return String::new();
     }
     let compact = normalized.split_whitespace().collect::<String>();
-    if internal_code.is_match(&normalized)
+    if INTERNAL_CODE.is_match(&normalized)
         || compact.starts_with("http://")
         || compact.starts_with("https://")
         || compact.starts_with("ftp://")
@@ -331,6 +341,13 @@ pub fn parse_feed_records(source: &str, xml: &str) -> Result<Vec<FeedRecord>, Sc
                     item_depth = item_depth.saturating_sub(1);
                     if item_depth == 0 && !current.title.is_empty() && !current.link.is_empty() {
                         finalize_item(&mut current);
+                        // The Coast Guard publishes HTTP permalinks even in its HTTPS feeds.
+                        if current
+                            .link
+                            .starts_with("http://www.cga.gov.tw/GipOpen/wSite/ct?")
+                        {
+                            current.link.insert(4, 's');
+                        }
                         if publisher_rank >= 2 {
                             if let Some(value) = &publisher {
                                 current.department = value.clone();
@@ -397,6 +414,26 @@ pub fn parse_feed_records(source: &str, xml: &str) -> Result<Vec<FeedRecord>, Sc
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coast_guard_feed_uses_https_only_for_official_article_links() {
+        for (link, expected) in [
+            (
+                "http://www.cga.gov.tw/GipOpen/wSite/ct?xItem=1&mp=999",
+                "https://www.cga.gov.tw/GipOpen/wSite/ct?xItem=1&mp=999",
+            ),
+            (
+                "http://www.cga.gov.tw.example.org/GipOpen/wSite/ct?xItem=1",
+                "http://www.cga.gov.tw.example.org/GipOpen/wSite/ct?xItem=1",
+            ),
+        ] {
+            let feed = format!("<rss><channel><item><title>海巡新聞</title><link><![CDATA[{link}]]></link></item></channel></rss>");
+            assert_eq!(
+                super::parse_feed("海巡署", &feed).unwrap()[0].link,
+                expected
+            );
+        }
+    }
+
     #[test]
     fn rejects_html_and_unrelated_xml_but_accepts_empty_feeds() {
         for body in [
