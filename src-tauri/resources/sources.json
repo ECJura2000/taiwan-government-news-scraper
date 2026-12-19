@@ -4882,12 +4882,12 @@
     "name": "農業部林業及自然保育署新竹分署",
     "parent_ministry": "農業部",
     "urls": [
-      "https://hsinchu.forest.gov.tw/news"
+      "https://hsinchu.forest.gov.tw/0000793"
     ],
     "routes": [
       {
         "id": "official-news-html",
-        "url": "https://hsinchu.forest.gov.tw/news",
+        "url": "https://hsinchu.forest.gov.tw/0000793",
         "kind": "html",
         "parser": "standard",
         "priority": 1,

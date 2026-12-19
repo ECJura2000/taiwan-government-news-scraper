@@ -957,6 +957,14 @@ mod tests {
     }
 
     #[test]
+    fn hsinchu_uses_the_branch_specific_news_listing() {
+        let branch = find_source("農業部林業及自然保育署新竹分署").unwrap();
+        let listing = "https://hsinchu.forest.gov.tw/0000793";
+        assert_eq!(branch.urls[0], listing);
+        assert_eq!(routes_for(branch)[0].url, listing);
+    }
+
+    #[test]
     fn finance_catalog_aggregates_all_official_rss_routes() {
         let finance = find_source("財政部").unwrap();
         assert!(finance.aggregate_routes);
