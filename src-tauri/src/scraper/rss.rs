@@ -331,6 +331,13 @@ pub fn parse_feed_records(source: &str, xml: &str) -> Result<Vec<FeedRecord>, Sc
                     item_depth = item_depth.saturating_sub(1);
                     if item_depth == 0 && !current.title.is_empty() && !current.link.is_empty() {
                         finalize_item(&mut current);
+                        // The Coast Guard publishes HTTP permalinks even in its HTTPS feeds.
+                        if current
+                            .link
+                            .starts_with("http://www.cga.gov.tw/GipOpen/wSite/ct?")
+                        {
+                            current.link.insert(4, 's');
+                        }
                         if publisher_rank >= 2 {
                             if let Some(value) = &publisher {
                                 current.department = value.clone();
@@ -397,6 +404,26 @@ pub fn parse_feed_records(source: &str, xml: &str) -> Result<Vec<FeedRecord>, Sc
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coast_guard_feed_uses_https_only_for_official_article_links() {
+        for (link, expected) in [
+            (
+                "http://www.cga.gov.tw/GipOpen/wSite/ct?xItem=1&mp=999",
+                "https://www.cga.gov.tw/GipOpen/wSite/ct?xItem=1&mp=999",
+            ),
+            (
+                "http://www.cga.gov.tw.example.org/GipOpen/wSite/ct?xItem=1",
+                "http://www.cga.gov.tw.example.org/GipOpen/wSite/ct?xItem=1",
+            ),
+        ] {
+            let feed = format!("<rss><channel><item><title>海巡新聞</title><link><![CDATA[{link}]]></link></item></channel></rss>");
+            assert_eq!(
+                super::parse_feed("海巡署", &feed).unwrap()[0].link,
+                expected
+            );
+        }
+    }
+
     #[test]
     fn rejects_html_and_unrelated_xml_but_accepts_empty_feeds() {
         for body in [
