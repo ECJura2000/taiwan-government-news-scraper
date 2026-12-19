@@ -366,6 +366,7 @@ pub fn parse_catalog(json: &str) -> Result<Vec<SourceDefinition>, String> {
                     | "moea-html"
                     | "thb-html"
                     | "thb-json"
+                    | "cas-news-json"
                     | "thb-xml"
                     | "afna-html"
                     | "fa-html"
@@ -954,6 +955,14 @@ mod tests {
         assert_eq!(economy[0].kind, "rss");
         assert_eq!(economy[0].parser, "moea-rss-full-text");
         assert!(economy[1].coverage_reduced);
+    }
+
+    #[test]
+    fn hsinchu_uses_the_branch_specific_news_listing() {
+        let branch = find_source("農業部林業及自然保育署新竹分署").unwrap();
+        let listing = "https://hsinchu.forest.gov.tw/0000793";
+        assert_eq!(branch.urls[0], listing);
+        assert_eq!(routes_for(branch)[0].url, listing);
     }
 
     #[test]
