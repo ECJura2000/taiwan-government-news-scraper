@@ -82,10 +82,15 @@ async fn fetch_source_definition(
     let mut aggregate_final_route = None;
     let mut detail = DetailDiagnostics::default();
     let routes = routes_for(definition);
+    let mut database_outage_url = None;
     'routes: for (route_position, route) in routes.iter().enumerate() {
         let policy = TransportPolicy::for_route(definition, route);
         let index = route.priority.saturating_sub(1) as usize;
         let url = &route.url;
+        if route.kind == "browser" && database_outage_url == Some(url) {
+            // Rendering the same database error cannot recover missing HTML.
+            continue;
+        }
         let host = url::Url::parse(url)
             .ok()
             .and_then(|value| value.host_str().map(str::to_ascii_lowercase))
@@ -427,6 +432,10 @@ async fn fetch_source_definition(
                         attempt_number,
                         &error,
                     ));
+                    if matches!(&error, ScraperError::SourceOutage(reason) if reason == crate::scraper::http::DATABASE_OUTAGE)
+                    {
+                        database_outage_url = Some(url);
+                    }
                     last_error = Some(error);
                     if should_retry {
                         if let Some(progress) = progress {

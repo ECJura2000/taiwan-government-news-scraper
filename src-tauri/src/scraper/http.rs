@@ -408,6 +408,11 @@ impl HttpClient {
         }
         validate_status(status)?;
         let bytes = read_response_bytes(response, policy.max_response_bytes).await?;
+        // Several agriculture sites return HTTP 200 with only this database error.
+        // Do not cache it as news or count it as a parser regression.
+        if text_cache && bytes.trim_ascii() == DATABASE_OUTAGE.as_bytes() {
+            return Err(ScraperError::SourceOutage(DATABASE_OUTAGE.into()));
+        }
         if text_cache
             && policy.cache
             && policy.post_json.is_none()
@@ -577,6 +582,8 @@ fn request_error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     message
 }
 
+pub(crate) const DATABASE_OUTAGE: &str = "Database:www connect error!#01";
+
 pub(crate) fn validate_status(status: StatusCode) -> Result<(), ScraperError> {
     if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
         return Err(ScraperError::AccessBlocked(format!("HTTP {status}")));
@@ -604,6 +611,8 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             for (expected, response) in [
+                ("/db", "HTTP/1.1 200 OK\r\nContent-Length: 30\r\nConnection: close\r\n\r\nDatabase:www connect error!#01"),
+                ("/db", "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnews"),
                 ("/start", "HTTP/1.1 307 Temporary Redirect\r\nLocation: /news\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
                 ("/news", "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnews"),
                 ("/interrupted", "HTTP/1.1 307 Temporary Redirect\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
@@ -621,6 +630,13 @@ mod tests {
         policy.retry_attempts = 2;
         assert_eq!(
             client
+                .fetch_text(&format!("{base}/db"), &policy)
+                .await
+                .unwrap(),
+            "news"
+        );
+        assert_eq!(
+            client
                 .fetch_text(&format!("{base}/start"), &policy)
                 .await
                 .unwrap(),
@@ -633,7 +649,7 @@ mod tests {
                 .unwrap(),
             "news"
         );
-        assert_eq!(client.metrics()["retry_count"], 1);
+        assert_eq!(client.metrics()["retry_count"], 2);
         assert_eq!(
             validate_status(StatusCode::TEMPORARY_REDIRECT)
                 .unwrap_err()
