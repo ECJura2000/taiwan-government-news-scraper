@@ -365,8 +365,11 @@ mod tests {
     fn catalog_policies_preserve_current_fast_fail_contract() {
         let wda = find_source("勞動力發展署").unwrap();
         let policy = TransportPolicy::for_route(wda, &routes_for(wda)[0]);
-        assert_eq!(policy.timeout, Duration::from_secs(25));
-        assert_eq!(policy.retry_attempts, 1);
+        assert_eq!(policy.timeout, Duration::from_secs(15));
+        assert_eq!(policy.retry_attempts, 3);
+        let html = TransportPolicy::for_route(wda, &routes_for(wda)[1]);
+        assert_eq!(html.timeout, Duration::from_secs(25));
+        assert_eq!(html.retry_attempts, 1);
 
         let nics = find_source("國家資通安全研究院").unwrap();
         let routes = routes_for(nics);
