@@ -274,9 +274,9 @@ fn html_profile(source: &str) -> Option<DatedListSelectors<'static>> {
             category: None,
         },
         "環境部" => DatedListSelectors {
-            item: "ul.list_group li, article.idx-news-card",
+            item: ".JQ_List ul.list1 > li.listI, ul.list_group li, article.idx-news-card",
             link: "a[href]",
-            title: ".idx-news-card__title, div.title, .title, h2, h3, a[href]",
+            title: ".idx-news-card__title, div.title, .title, h2, h3, a[href]:not(.clickBox)",
             date: ".idx-news-card__date, span.date, time, .date",
             summary: None,
             department: None,
@@ -501,6 +501,30 @@ fn parse_route_raw(
     }
     if route.kind == "rss" || route.parser.contains("rss") || rss::is_feed_document(body) {
         let mut items = rss::parse_feed(source, body)?;
+        if source == "金管會" && route.kind == "rss" {
+            static BULLETIN_CONTACT: std::sync::LazyLock<regex::Regex> =
+                std::sync::LazyLock::new(|| {
+                    regex::Regex::new(
+                        r"聯絡單位：證券期貨局[^。]{1,60}聯絡電話[:：]\s*\(02\)\d{4}-\d{4}$",
+                    )
+                    .expect("valid FSC bulletin contact")
+                });
+            for item in &mut items {
+                // FSC publishes complete releases in description. Leave short
+                // previews and unfamiliar endings for normal detail fetching.
+                let text = &item.summary;
+                let release = text.contains("聯絡單位")
+                    && text.contains("聯絡電話")
+                    && text.ends_with("本會民意信箱");
+                let bulletin = item.title.contains("證券期貨局每日新聞")
+                    && text.starts_with("壹、公開發行公司等動態")
+                    && text.contains("貳、證券投資信託基金案件")
+                    && (text.ends_with("解除申報生效案：無。") || BULLETIN_CONTACT.is_match(text));
+                if (release || bulletin) && !text.contains("......") && !text.contains('…') {
+                    item.full_text.clone_from(text);
+                }
+            }
+        }
         if source == "農業部" {
             for item in &mut items {
                 item.full_text = item.summary.clone();
@@ -592,7 +616,8 @@ fn parse_route_raw(
 
     if let Some(profile) = html_profile(source) {
         let mut items = html::parse_dated_list(source, body, &route.url, &profile)?;
-        if matches!(source, "運動部" | "國防部" | "客委會") && items.is_empty() {
+        if matches!(source, "運動部" | "國防部" | "客委會" | "環境部") && items.is_empty()
+        {
             return Err(ScraperError::ParserRegression(format!(
                 "{source} 頁面存在列表但無法解析任何新聞日期與標題"
             )));
@@ -1270,6 +1295,31 @@ mod tests {
         assert!(full_text.starts_with("新聞內容"));
         assert!(full_text.ends_with("全文結尾"));
         assert!(!full_text.contains("導覽"));
+    }
+
+    #[test]
+    fn fsc_rss_keeps_previews_for_detail_fetching() {
+        let source = crate::scraper::catalog::find_source("金管會").unwrap();
+        for (text, complete) in [
+            ("公告摘要", false),
+            ("壹、公開發行公司等動態 貳、證券投資信託基金案件 參、公告。 聯絡單位：證券期貨局發行組 聯絡電話：(02)1234-5678", true),
+            (
+                "公告內容… 聯絡單位：銀行局 聯絡電話：02 本會民意信箱",
+                false,
+            ),
+            (
+                "公告內容。 聯絡單位：銀行局 聯絡電話：02 本會民意信箱",
+                true,
+            ),
+            (
+                "壹、公開發行公司等動態 貳、證券投資信託基金案件 二、解除申報生效案：無。",
+                true,
+            ),
+        ] {
+            let feed = format!("<rss><channel><item><title>證券期貨局每日新聞</title><link>https://www.fsc.gov.tw/ch/home.jsp</link><description>{text}</description><pubDate>2026-12-22</pubDate></item></channel></rss>");
+            let items = parse_route("金管會", &source.routes[0], &feed).unwrap();
+            assert_eq!(items[0].full_text, if complete { text } else { "" });
+        }
     }
 
     #[test]

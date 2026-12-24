@@ -551,7 +551,7 @@ pub(super) fn browser_page_script(parser: &str) -> Option<&'static str> {
             "(async () => { const deadline = Date.now() + 20000; while (Date.now() < deadline) { if (document.querySelector('table.stackedTable tbody tr, table tbody tr')) return true; await new Promise(resolve => setTimeout(resolve, 250)); } return false; })()",
         ),
         "moenv-html" => Some(
-            "(async () => { const deadline = Date.now() + 20000; while (Date.now() < deadline) { if (document.querySelector('ul.list_group li, article.idx-news-card')) return true; await new Promise(resolve => setTimeout(resolve, 250)); } return false; })()",
+            "(async () => { const deadline = Date.now() + 20000; while (Date.now() < deadline) { if (document.querySelector('.JQ_List ul.list1 > li.listI, ul.list_group li, article.idx-news-card')) return true; await new Promise(resolve => setTimeout(resolve, 250)); } return false; })()",
         ),
         "moea-html" => Some(
             "(async () => { const deadline = Date.now() + 20000; while (Date.now() < deadline) { if (document.querySelector('#holderContent_grdNews tbody tr')) return true; await new Promise(resolve => setTimeout(resolve, 250)); } return false; })()",
