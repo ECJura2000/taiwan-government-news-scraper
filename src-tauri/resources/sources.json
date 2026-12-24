@@ -1170,7 +1170,9 @@
         "parser": "standard-rss",
         "priority": 1,
         "transport": {
-          "accept_compression": false
+          "accept_compression": false,
+          "timeout_seconds": 15,
+          "retry_attempts": 3
         },
         "coverage_reduced": true
       },

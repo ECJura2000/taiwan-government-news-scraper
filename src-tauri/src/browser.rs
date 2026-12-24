@@ -467,6 +467,19 @@ impl NavigationState {
                         // A rendered challenge can resolve normally. Only use
                         // this status when Chrome reports a navigation failure.
                         self.document_status = Some(status as u16);
+                        // Chrome wraps standalone images in HTML. A news selector
+                        // can never appear in that generated document.
+                        if status == 200.0
+                            && payload
+                                .pointer("/params/response/mimeType")
+                                .and_then(Value::as_str)
+                                .is_some_and(|mime| mime.starts_with("image/"))
+                        {
+                            return Err(
+                                "browser_navigation_outage: 官方頁面回傳圖片，無法取得新聞網頁"
+                                    .into(),
+                            );
+                        }
                     }
                 }
             }
@@ -690,6 +703,27 @@ fn browser_candidates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_image_is_an_outage_but_embedded_images_are_allowed() {
+        let mut state = NavigationState {
+            document_requests: vec!["news".into()],
+            ..Default::default()
+        };
+        let response = |id: &str, kind: &str| {
+            json!({
+                "method": "Network.responseReceived",
+                "params": {"requestId": id, "type": kind,
+                    "response": {"status": 200, "mimeType": "image/png"}}
+            })
+        };
+        state.observe(&response("logo", "Image")).unwrap();
+        state.observe(&response("frame", "Document")).unwrap();
+        assert!(state
+            .observe(&response("news", "Document"))
+            .unwrap_err()
+            .starts_with("browser_navigation_outage:"));
+    }
 
     #[test]
     fn navigation_preserves_http_errors_from_the_target_document() {
