@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  let preference = "system";
+  let preference = $state("system");
   let systemDark = false;
-  let textSize = "100";
+  let textSize = $state("100");
   function applySize() {
     document.documentElement.style.fontSize = `${16 * Number(textSize) / 100}px`;
     try {localStorage.setItem("news-text-size", textSize);} catch { /* Use default when unavailable. */ }

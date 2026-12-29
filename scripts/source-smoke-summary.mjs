@@ -3,6 +3,23 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {loadApprovedSources, matchesApprovedSources} from './check-source-catalog.mjs';
 
+// Keep the sequence of failed routes without copying URLs, query strings or
+// browser exception payloads into the public Actions summary.
+function routeFailure(attempt) {
+  const message = attempt.failure_evidence?.message ?? '';
+  switch (attempt.failure_class) {
+    case 'access_blocked':
+      if (message.includes('驗證頁')) return '官方驗證頁阻擋';
+      return message.includes('HTTP 403') ? 'HTTP 403' : '拒絕存取';
+    case 'runner_network': return /timed? out|timeout|逾時/i.test(message) ? '連線逾時' : '執行器網路錯誤';
+    case 'browser_runtime':
+      if (message.includes('official news selector not ready')) return '新聞列表未就緒';
+      return message.includes('逾時') ? 'Chrome 逾時' : '瀏覽器執行錯誤';
+    case 'source_outage': return message.includes('官方頁面回傳圖片') ? '官網回傳圖片' : '官網暫時故障';
+    default: return null;
+  }
+}
+
 // Presentation only: this never recomputes acceptance, removes failures, or
 // writes source-health history. The adjacent raw gate remains authoritative.
 export function buildSmokeSummary(report, gate, retries = [], {
@@ -16,10 +33,14 @@ export function buildSmokeSummary(report, gate, retries = [], {
     const diagnostic = report?.source_diagnostics?.find(item => item.source === source);
     const retry = retries.find(item => item.source === source);
     const finalClasses = Object.keys(retry?.failure_class_counts ?? {}).sort();
-    const cultureBlocked = environment === 'github-hosted' && source === '文化部' && finalClasses.includes('access_blocked');
+    const routes = (report?.source_attempts ?? []).filter(item => item.source === source);
+    const evidence = [...new Set(routes.map(routeFailure).filter(Boolean))];
+    const verificationBlocked = environment === 'github-hosted' && finalClasses.includes('access_blocked') &&
+      evidence.includes('官方驗證頁阻擋');
     return {source, initial_failure_class: diagnostic?.failure_class ?? 'unknown',
       retry_failure_classes: finalClasses, retry_status: retry?.retry_status ?? 'unverified',
-      known_environment_limitation: cultureBlocked ? 'official_verification_page_blocks_hosted_runner' : null};
+      initial_route_failures: evidence,
+      known_environment_limitation: verificationBlocked ? 'official_verification_page_blocks_hosted_runner' : null};
   });
   return {
     version: 1, execution_environment: environment, run_id: report?.run_id ?? null,
@@ -62,8 +83,8 @@ export function renderSmokeSummary(summary) {
     for (const row of summary.not_collected_in_cloud) lines.push(`| ${cell(row.source)} | ${row.reason === 'official_verification_page' ? '官方驗證頁阻擋' : 'GitHub TCP／DNS 連線逾時，Mac 成功'} | [雲端證據](${row.network_probe_run}) |`);
   }
   if (summary.unresolved_failures.length) {
-    lines.push('', '| 未恢復來源 | 初次分類 | 重測分類 | 環境限制證據 |', '| --- | --- | --- | --- |');
-    for (const row of summary.unresolved_failures) lines.push(`| ${cell(row.source)} | ${cell(row.initial_failure_class)} | ${cell(row.retry_failure_classes.join(', ') || row.retry_status)} | ${row.known_environment_limitation ? '官方驗證頁阻擋 GitHub 執行器' : '未確認永久限制'} |`);
+    lines.push('', '| 未恢復來源 | 初次分類 | 初次各路線錯誤（去重） | 重測分類 |', '| --- | --- | --- | --- |');
+    for (const row of summary.unresolved_failures) lines.push(`| ${cell(row.source)} | ${cell(row.initial_failure_class)} | ${cell(row.initial_route_failures?.join(' → ') || '無明細')} | ${cell(row.retry_failure_classes.join(', ') || row.retry_status)} |`);
   }
   if (summary.gate_errors.length) lines.push('', '原始門檻錯誤：', ...summary.gate_errors.map(error => `- ${cell(error)}`));
   return lines.join('\n') + '\n';

@@ -18,40 +18,37 @@
   import TopicManager from "./TopicManager.svelte";
   import ThemeToggle from "./ThemeToggle.svelte";
   import { enabledCount, type TopicPolicy } from "./lib/topic-policy";
-  let topicsPolicy: TopicPolicy | null = null;
-  let topicsPending = true;
-  let sources: string[] = [];
-  let selectedSources: string[] = [];
-  let maxWorkers = 8;
-  let outputDir = "";
-  let reportDir = "";
-  let date = "";
-  let periodMode = "previous";
-  let topicsOpen = false;
-  let sourcesOpen = false;
-  let sourceSearch = "";
-  let startDate = "";
-  let endDate = "";
-  let dedupeAffiliated = false;
-  let failOnSourceError = false;
-  let running = false;
-  let loadingSources = true;
-  let progress: ProgressEvent | null = null;
-  let summary: RunSummary | null = null;
-  let error = "";
+  let topicsPolicy = $state<TopicPolicy | null>(null);
+  let topicsPending = $state(true);
+  let sources: string[] = $state([]);
+  let selectedSources: string[] = $state([]);
+  let maxWorkers = $state(8);
+  let outputDir = $state("");
+  let reportDir = $state("");
+  let date = $state("");
+  let periodMode = $state("previous");
+  let topicsOpen = $state(false);
+  let sourcesOpen = $state(false);
+  let sourceSearch = $state("");
+  let startDate = $state("");
+  let endDate = $state("");
+  let dedupeAffiliated = $state(false);
+  let failOnSourceError = $state(false);
+  let running = $state(false);
+  let loadingSources = $state(true);
+  let progress = $state<ProgressEvent | null>(null);
+  let summary = $state<RunSummary | null>(null);
+  let error = $state("");
   let unlisten: UnlistenFn | undefined;
   let startedAt = 0;
-  let elapsedSeconds = 0;
+  let elapsedSeconds = $state(0);
   let timer: ReturnType<typeof setInterval> | undefined;
-  let lastCompleted = 0;
-  let lastPercent = 0;
-  let startedSources = new Set<string>();
-  let jsonFollowsExcel = true;
-  let defaultOutputDir = "";
-  let activeHealthPanel: HealthPanel | null = null;
-  let unstableDetails: SourceHealthDetail[] = [];
-  let failedDetails: SourceHealthDetail[] = [];
-  let activeHealthDetails: SourceHealthDetail[] = [];
+  let lastCompleted = $state(0);
+  let lastPercent = $state(0);
+  let startedSources = $state.raw(new Set<string>());
+  let jsonFollowsExcel = $state(true);
+  let defaultOutputDir = $state("");
+  let activeHealthPanel = $state<HealthPanel | null>(null);
 
   async function loadSources() {
     loadingSources = true;
@@ -191,28 +188,28 @@
     progress = event;
   }
 
-  $: previousWeek = previousCompleteWeek();
-  $: dateError = periodMode === "custom" ? rangeError(startDate, endDate) : periodMode === "week" && !date ? "請選擇指定週次的日期。" : "";
-  $: filteredSources = sources.filter(source => source.includes(sourceSearch.trim()));
-  $: currentStep = summary ? 3 : running ? 2 : 1;
-  $: statusLabel = (summary ? ({success:"執行完成",attention:"需注意",partial_failure:"部分來源失敗",failure:"執行失敗"}[summary.status]) : null) ?? (progress?.kind === "cancelled" ? "已取消" : running ? "執行中" : loadingSources ? "載入中" : "尚未執行");
-  $: progressTotal = progress?.total ?? selectedSources.length;
-  $: progressCompleted = Math.max(lastCompleted, progress?.completed ?? 0);
-  $: runPercent = Math.max(lastPercent, calculateRunPercent(progress, progressCompleted, progressTotal));
-  $: processingSourceCount = Math.max(0, startedSources.size - progressCompleted);
-  $: activeSource = progress?.source ?? "";
-  $: progressMessage = progress?.message ?? progress?.kind ?? "尚未開始";
-  $: effectiveOutputDir = outputDir || defaultOutputDir;
-  $: reportPlaceholder =
-    jsonFollowsExcel && effectiveOutputDir
+  let previousWeek = $derived(previousCompleteWeek());
+  let dateError = $derived(periodMode === "custom" ? rangeError(startDate, endDate) : periodMode === "week" && !date ? "請選擇指定週次的日期。" : "");
+  let filteredSources = $derived(sources.filter(source => source.includes(sourceSearch.trim())));
+  let currentStep = $derived(summary ? 3 : running ? 2 : 1);
+  let statusLabel = $derived((summary ? ({success:"執行完成",attention:"需注意",partial_failure:"部分來源失敗",failure:"執行失敗"}[summary.status]) : null) ?? (progress?.kind === "cancelled" ? "已取消" : running ? "執行中" : loadingSources ? "載入中" : "尚未執行"));
+  let progressTotal = $derived(progress?.total ?? selectedSources.length);
+  let progressCompleted = $derived(Math.max(lastCompleted, progress?.completed ?? 0));
+  let runPercent = $derived(Math.max(lastPercent, calculateRunPercent(progress, progressCompleted, progressTotal)));
+  let processingSourceCount = $derived(Math.max(0, startedSources.size - progressCompleted));
+  let activeSource = $derived(progress?.source ?? "");
+  let progressMessage = $derived(progress?.message ?? progress?.kind ?? "尚未開始");
+  let effectiveOutputDir = $derived(outputDir || defaultOutputDir);
+  let reportPlaceholder =
+    $derived(jsonFollowsExcel && effectiveOutputDir
       ? `預設：${effectiveOutputDir}/執行紀錄`
       : jsonFollowsExcel
         ? "跟隨 Excel 資料夾下的執行紀錄"
-        : "使用指定 JSON 資料夾";
-  $: unstableDetails = summary ? buildSourceHealthDetails(summary, "unstable") : [];
-  $: failedDetails = summary ? buildSourceHealthDetails(summary, "failed") : [];
-  $: activeHealthDetails = activeHealthPanel === "unstable" ? unstableDetails : activeHealthPanel === "failed" ? failedDetails : [];
-  $: activeHealthTitle = activeHealthPanel === "unstable" ? "不穩定來源明細" : "失敗來源明細";
+        : "使用指定 JSON 資料夾");
+  let unstableDetails: SourceHealthDetail[] = $derived(summary ? buildSourceHealthDetails(summary, "unstable") : []);
+  let failedDetails: SourceHealthDetail[] = $derived(summary ? buildSourceHealthDetails(summary, "failed") : []);
+  let activeHealthDetails: SourceHealthDetail[] = $derived(activeHealthPanel === "unstable" ? unstableDetails : activeHealthPanel === "failed" ? failedDetails : []);
+  let activeHealthTitle = $derived(activeHealthPanel === "unstable" ? "不穩定來源明細" : "失敗來源明細");
 
   onMount(() => {
     loadSources();
@@ -241,7 +238,7 @@
   {#if isPreview}<p class="preview-notice" role="status">介面預覽：顯示公開來源及預設主題；搜集與檔案操作請在桌面程式執行。</p>{/if}
   <nav class="workflow" aria-label="搜集流程">
     {#each ["範圍確認", "搜集新聞", "查看報告"] as step, index}
-      <div class:active={currentStep === index + 1} class:done={currentStep > index + 1} aria-current={currentStep === index + 1 ? "step" : undefined}>
+      <div class={{ active: currentStep === index + 1, done: currentStep > index + 1 }} aria-current={currentStep === index + 1 ? "step" : undefined}>
         <span class="step-number">{index + 1}</span><span>{step}</span>
       </div>
     {/each}
@@ -281,7 +278,7 @@
     <section id="source-settings" class="expanded-settings" hidden={!sourcesOpen} aria-label="新聞來源設定">
       <div class="card-heading"><div><h3>選擇新聞來源</h3><p>{selectedSources.length} / {sources.length} 個來源已選取</p></div><div class="button-row"><button disabled={running} onclick={() => selectedSources = [...sources]}>全選</button><button disabled={running} onclick={() => selectedSources = []}>清除</button></div></div>
       <label class="field">搜尋機關<input type="search" bind:value={sourceSearch} placeholder="輸入機關名稱" /></label>
-      <div class="source-list">{#each filteredSources as source}<label class:selected={selectedSources.includes(source)}><input type="checkbox" disabled={running} checked={selectedSources.includes(source)} onchange={() => toggleSource(source)} /><span>{source}</span></label>{/each}</div>
+      <div class="source-list">{#each filteredSources as source}<label class={{ selected: selectedSources.includes(source) }}><input type="checkbox" disabled={running} checked={selectedSources.includes(source)} onchange={() => toggleSource(source)} /><span>{source}</span></label>{/each}</div>
       {#if filteredSources.length === 0}<p class="inline-hint">找不到符合的機關，請更換搜尋詞。</p>{/if}
     </section>
     <div class="setup-row storage-row">
@@ -297,7 +294,7 @@
     <footer class="collection-actions"><p>{isPreview ? "此為介面預覽，請在桌面程式開始搜集。" : !enabledCount(topicsPolicy) && !topicsPending ? "請先啟用至少一個搜尋主題。" : "開始搜集後，系統會取得新聞並整理報告；完成後可查看來源狀態及報告檔案。"}</p>
       {#if running}<button class="danger" onclick={cancelScraper} disabled={progress?.kind === "cancelling"}>{progress?.kind === "cancelling" ? "正在安全停止" : "停止搜集"}</button>{:else}<button class="primary" onclick={runScraper} disabled={isPreview || selectedSources.length === 0 || !enabledCount(topicsPolicy) || topicsPending || loadingSources || Boolean(dateError)}>開始搜集</button>{/if}
     </footer>
-    {#if progress}<div class="progress-box" role="status"><div class="progress-heading"><strong>{progressMessage}</strong><span class="progress-percent">{runPercent}%</span></div><div class="progress-track" class:indeterminate={running && progressCompleted === 0 && runPercent === 0}><div style={`width: ${runPercent}%`}></div></div><div class="progress-meta"><span>已完成：{progressCompleted} / {progressTotal} 個來源</span>{#if activeSource}<span>目前：{activeSource}</span>{/if}{#if running}<span>處理中：{processingSourceCount} 個來源・耗時：{elapsedSeconds} 秒</span>{/if}</div></div>{/if}
+    {#if progress}<div class="progress-box" role="status"><div class="progress-heading"><strong>{progressMessage}</strong><span class="progress-percent">{runPercent}%</span></div><div class={["progress-track", { indeterminate: running && progressCompleted === 0 && runPercent === 0 }]}><div style={`width: ${runPercent}%`}></div></div><div class="progress-meta"><span>已完成：{progressCompleted} / {progressTotal} 個來源</span>{#if activeSource}<span>目前：{activeSource}</span>{/if}{#if running}<span>處理中：{processingSourceCount} 個來源・耗時：{elapsedSeconds} 秒</span>{/if}</div></div>{/if}
   </section>
 
   {#if error}
@@ -384,7 +381,7 @@
                     <strong>{detail.source}</strong>
                     <span>{detail.host || "網站未記錄"}</span>
                   </div>
-                  <span class:failed-badge={detail.status === "failed"} class:unstable-badge={detail.status === "unstable"}>
+                  <span class={{ "failed-badge": detail.status === "failed", "unstable-badge": detail.status === "unstable" }}>
                     {detail.status === "failed" ? "最終失敗" : "已恢復但不穩定"}
                   </span>
                 </div>
@@ -416,7 +413,7 @@
                     <summary>查看 {detail.attempts.length} 次路由紀錄</summary>
                     {#each detail.attempts as attempt}
                       <div class="attempt-row">
-                        <span class:attempt-failed={attempt.status === "failed"}>{attempt.status === "failed" ? "失敗" : "成功"}</span>
+                        <span class={{ "attempt-failed": attempt.status === "failed" }}>{attempt.status === "failed" ? "失敗" : "成功"}</span>
                         <code>{attempt.route_id || "未命名路由"} · 第 {attempt.attempt_number ?? 1} 次</code>
                         <span>{formatSeconds(attempt.elapsed_seconds ?? 0)}</span>
                       </div>

@@ -3,18 +3,22 @@
   import { invoke } from "./lib/desktop";
   import { save } from "@tauri-apps/plugin-dialog";
   import { clonePolicy, enabledCount, ruleFields, type TopicPolicy, type Topic, type ImportPreview } from "./lib/topic-policy";
-  export let profile: TopicPolicy | null = null;
-  export let busy = false;
-  export let pending = false;
-  let error = "";
-  let message = "";
+  interface Props {
+    profile?: TopicPolicy | null;
+    busy?: boolean;
+    pending?: boolean;
+  }
+
+  let { profile = $bindable(null), busy = false, pending = $bindable(false) }: Props = $props();
+  let error = $state("");
+  let message = $state("");
   let importText = "";
-  let importName = "";
-  let replace = false;
-  let preview: ImportPreview | null = null;
+  let importName = $state("");
+  let replace = $state(false);
+  let preview = $state<ImportPreview | null>(null);
   let previewDialog: HTMLDialogElement;
   let editorDialog: HTMLDialogElement;
-  let editTopic: Topic | null = null;
+  let editTopic = $state<Topic | null>(null);
   let editIndex = -1;
   let returnFocus: HTMLElement | null = null;
   const locked = () => busy || pending;
@@ -98,7 +102,7 @@
     if (editTopic.penalty_keywords.some(r => !Number.isInteger(r.penalty) || r.penalty < 0 || r.penalty > 100)) {error = "扣分值須為 0 至 100 的整數。"; return;}
     if ([...editTopic.penalty_keywords, ...editTopic.exclude_keywords].some(r => !r.text.trim() || !r.match_fields.length)) {error = "請填寫規則詞句，並至少選取一個比對欄位。"; return;}
     if (editTopic.weighted_keywords.some(k => !k.text.trim() || !Number.isFinite(k.weight) || k.weight <= 0 || k.weight > 100)) {error = "請填寫關鍵詞，權重須大於 0 且不超過 100。"; return;}
-    const next = clonePolicy(profile); next.initiatives[editIndex] = editTopic;
+    const next = clonePolicy(profile); next.initiatives[editIndex] = $state.snapshot(editTopic);
     if (await persist(next)) closeEditor();
   }
 </script>
@@ -114,7 +118,7 @@
   {#if !enabledCount(profile)}<p class="inline-hint">請至少啟用一個搜尋主題，始得開始蒐集。</p>{/if}
   <div class="topic-list">
     {#each profile?.initiatives ?? [] as topic, index}
-      <div class="topic-row" class:topic-disabled={!topic.enabled}>
+      <div class={["topic-row", { "topic-disabled": !topic.enabled }]}>
         <label><input type="checkbox" checked={topic.enabled} disabled={busy || pending} onchange={() => toggle(index)} /><span><strong>{topic.name}</strong><small>{topic.weighted_keywords.filter(k => k.enabled).length + topic.strong_keywords.length + topic.context_keywords.length} 個關鍵詞・扣分詞 {topic.penalty_keywords.filter(k => k.enabled).length}・完全排除詞 {topic.exclude_keywords.filter(k => k.enabled).length}</small><small>{[...topic.strong_keywords, ...topic.weighted_keywords.filter(k => k.enabled).slice(0, 4).map(k => k.text)].slice(0,4).join("、")}</small></span></label>
         <div class="button-row"><button class="quiet compact" aria-label={`編輯 ${topic.name} 規則`} disabled={busy || pending} onclick={() => openEditor(index)}>規則</button><button class="delete-button compact" aria-label={`刪除 ${topic.name}`} disabled={busy || pending} onclick={() => removeTopic(index)}>刪除</button></div>
       </div>
@@ -141,8 +145,7 @@
     <label class="field">主題名稱<input bind:value={editTopic.name} /></label>
     <label class="field">優先關聯機關<input bind:value={editTopic.lead_source} /></label>
     <p class="inline-hint">規則僅適用於本主題。完全排除優先於扣分；其他主題仍可獨立收錄。</p>
-    {#each ["penalty_keywords", "exclude_keywords"] as rawKey}
-      {@const key = rawKey as "penalty_keywords" | "exclude_keywords"}
+    {#each (["penalty_keywords", "exclude_keywords"] as const) as key}
       <section class="rule-section"><h3>{key === "penalty_keywords" ? "扣分詞" : "完全排除詞"}</h3>
         {#each editTopic[key] as rule, index}
           <div class="rule-row">
@@ -161,8 +164,7 @@
       {#each editTopic.weighted_keywords as word, index}<div class="rule-row"><input aria-label={`啟用 ${word.text}`} type="checkbox" bind:checked={word.enabled} /><input aria-label="關鍵詞" value={word.text} oninput={(e) => {word.text = e.currentTarget.value; word.origin = "custom"; word.references = [];}} /><label>權重<input aria-label="權重" type="number" min="0.1" max="100" step="0.1" bind:value={word.weight} /></label><button class="delete-button compact" onclick={() => {if(editTopic) editTopic.weighted_keywords = editTopic.weighted_keywords.filter((_, i) => i !== index);}}>移除</button></div>{/each}
       <button class="quiet" onclick={() => {if(editTopic) editTopic.weighted_keywords = [...editTopic.weighted_keywords, {text:"", weight:3, enabled:true, origin:"custom", references:[]}];}}>新增加權詞</button>
     </details>
-    {#each ["exact_phrases", "strong_keywords", "context_keywords"] as rawKey}
-      {@const key = rawKey as "exact_phrases" | "strong_keywords" | "context_keywords"}
+    {#each (["exact_phrases", "strong_keywords", "context_keywords"] as const) as key}
       <label class="field">{key === 'exact_phrases' ? '完整片語' : key === 'strong_keywords' ? '核心詞' : '脈絡詞'}（每行一詞）<textarea value={editTopic[key].join('\n')} oninput={(e) => {if(editTopic) editTopic[key] = e.currentTarget.value.split('\n').map(s => s.trim()).filter(Boolean);}}></textarea></label>
     {/each}
     </fieldset>
