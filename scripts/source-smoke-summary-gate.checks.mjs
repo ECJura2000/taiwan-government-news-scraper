@@ -16,6 +16,8 @@ const retry = (source, classification) => ({source,selected_sources:[source],sel
 
 test('culture cloud limitation never accepts an access-blocked gate', () => {
   const raw=report(['文化部']), retries=[retry('文化部','access_blocked')];
+  raw.source_attempts=[{source:'文化部',failure_class:'access_blocked',
+    failure_evidence:{message:'瀏覽器等待官方驗證頁超過 30 秒'}}];
   const gate=evaluateSourceSmoke(raw,retries), before=structuredClone(gate);
   const summary=buildSmokeSummary(raw,gate,retries,{environment:'github-hosted'});
   assert.equal(summary.gate_accepted,false);
@@ -26,6 +28,21 @@ test('culture cloud limitation never accepts an access-blocked gate', () => {
   assert.equal(summary.release_verification.status,'not_evaluated');
   assert.equal(summary.release_verification.paired_evidence,null);
   assert.match(renderSmokeSummary(summary),/完整來源仍未驗證/);
+});
+test('report route failures without inferring a challenge from a name or HTTP 403', () => {
+  const raw=report(['文化部','故宮']);
+  const attempt=(source,failure_class,message)=>({source,failure_class,failure_evidence:{message}});
+  raw.source_attempts=[
+    attempt('文化部','access_blocked','HTTP 403 Forbidden'),
+    attempt('故宮','access_blocked','HTTP 403 Forbidden'),
+    ...Array(2).fill(attempt('故宮','browser_runtime','official news selector not ready ?token=private')),
+  ];
+  const retries=[retry('文化部','access_blocked'),retry('故宮','browser_runtime')];
+  const summary=buildSmokeSummary(raw,evaluateSourceSmoke(raw,retries),retries,{environment:'github-hosted'});
+  assert.equal(summary.gate_accepted,false);
+  assert.ok(summary.unresolved_failures.every(row=>row.known_environment_limitation===null));
+  assert.match(renderSmokeSummary(summary),/HTTP 403 → 新聞列表未就緒 \|/);
+  assert.doesNotMatch(JSON.stringify(summary),/private/);
 });
 test('network failures remain failures without permanent cloud exclusions', () => {
   const failed=sources.filter(source=>source!=='文化部').slice(0,9), raw=report(failed);
